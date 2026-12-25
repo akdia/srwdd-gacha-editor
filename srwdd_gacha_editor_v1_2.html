@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-
-
-
-
-スパロボDD ガシャ編集 Ver.1.2
-
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>スパロボDD ガシャ編集 Ver.1.2</title>
+<style>
 *{box-sizing:border-box}
 body{margin:0;background:#101827;color:white;font-family:sans-serif}
 header{background:#20304c;padding:15px;text-align:center;font-weight:bold}
@@ -32,76 +32,76 @@ video{width:100%;max-height:100%}
 .small{font-size:12px;color:#c3d0e4}
 .row{border-bottom:1px solid #54627c;padding:8px}
 .row input{display:block;margin:6px 0}
+</style>
+</head>
+<body>
+<header>🎮 スパロボDD ガシャ編集 Ver.1.2</header>
+<main>
 
+<section>
+<h3>① 動画読み込み</h3>
+<input id="file" type="file" accept="video/*">
+</section>
 
+<section>
+<h3>② 動画プレビュー</h3>
+<div class="stage">
+<div class="game"><video id="video" playsinline></video></div>
+<div class="side">
+<div class="stats">
+<div class="gold">PICK UP RESULT</div>
+<div id="stepInfo">開始前</div>
+<div id="rollInfo">累計0連</div>
+<div id="cards"></div>
+<div id="total" class="gold">PU合計0枚</div>
+</div>
+<div class="avatar"><img id="avatar"></div>
+</div>
+</div>
+<p id="time">00:00 / 00:00</p>
+<input id="seek" type="range" min="0" max="100" value="0">
+<button onclick="togglePlay()">▶ 再生 / 停止</button>
+<button onclick="jump(-5)">−5秒</button>
+<button onclick="jump(5)">＋5秒</button>
+</section>
 
-🎮 スパロボDD ガシャ編集 Ver.1.2
+<section>
+<h3>③ 赤特・青特設定</h3>
+<div id="settings"></div>
+</section>
 
+<section>
+<h3>④ ガシャ記録</h3>
+<button onclick="addStep()">＋1ステップ</button>
+<button onclick="undo()">↩ 取り消し</button>
+<p class="small">STEP1は6連、STEP2〜4は10連。4ステップで1周。</p>
+<div id="puButtons"></div>
+</section>
 
+<section>
+<h3>⑤ アバター表情</h3>
+<div id="avatarSettings"></div>
+<label>喜び表示秒数
+<input id="happySeconds" type="number" value="3" min="1" max="30">
+</label>
+<div id="expressions"></div>
+</section>
 
-① 動画読み込み
+<section>
+<h3>⑥ 編集履歴</h3>
+<div id="history"></div>
+</section>
 
+<section>
+<h3>⑦ 保存</h3>
+<button onclick="save()">💾 JSON保存</button>
+<button onclick="document.getElementById('load').click()">📂 JSON読込</button>
+<input id="load" type="file" accept=".json" hidden>
+</section>
 
+</main>
 
-
-② 動画プレビュー
-
-
-
-
-PICK UP RESULT
-開始前
-累計0連
-
-PU合計0枚
-
-
-
-
-00:00 / 00:00
-
-▶ 再生 / 停止
-−5秒
-＋5秒
-
-
-
-③ 赤特・青特設定
-
-
-
-
-④ ガシャ記録
-＋1ステップ
-↩ 取り消し
-STEP1は6連、STEP2〜4は10連。4ステップで1周。
-
-
-
-
-⑤ アバター表情
-
-喜び表示秒数
-
-
-
-
-
-
-⑥ 編集履歴
-
-
-
-
-⑦ 保存
-💾 JSON保存
-📂 JSON読込
-
-
-
-
-
-
+<script>
 const $=id=>document.getElementById(id);
 const video=$("video");
 
@@ -210,4 +210,52 @@ cards.forEach((c,i)=>{
  n.value=c.name;
  n.oninput=()=>{cards[i].name=n.value;render()};
  const f=document.createElement("input");
- f.type
+ f.type="file";f.accept="image/*";
+ f.onchange=e=>image(e.target.files[0],v=>cards[i].image=v);
+ d.append(title,n,f);
+ $("settings").append(d);
+ const b=document.createElement("button");
+ b.className=i<2?"redbtn":"bluebtn";
+ b.textContent=labels[i]+" ＋1";
+ b.onclick=()=>add("pu",i);
+ $("puButtons").append(b);
+});
+
+expressions.forEach((name,i)=>{
+ const label=document.createElement("label");
+ label.textContent=name;
+ const f=document.createElement("input");
+ f.type="file";f.accept="image/*";
+ f.onchange=e=>image(e.target.files[0],v=>avatars[i]=v);
+ label.append(f);
+ $("avatarSettings").append(label);
+ const b=document.createElement("button");
+ b.textContent=name;
+ b.onclick=()=>add("expression",i);
+ $("expressions").append(b);
+});
+
+function save(){
+ const blob=new Blob([JSON.stringify({cards,avatars,events,nextId})],{type:"application/json"});
+ const a=document.createElement("a");
+ a.href=URL.createObjectURL(blob);
+ a.download="srwdd_project_v1_2.json";
+ a.click();
+}
+$("load").onchange=async e=>{
+ const f=e.target.files[0];
+ if(!f)return;
+ try{
+  const d=JSON.parse(await f.text());
+  cards=d.cards;
+  avatars=d.avatars;
+  events=d.events;
+  nextId=d.nextId||events.length+1;
+  update();
+  alert("読み込みました");
+ }catch{alert("読み込みに失敗しました")}
+};
+update();
+</script>
+</body>
+</html>
