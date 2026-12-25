@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+
+
+
+
+スパロボDD ガシャ編集 Ver.1.2
+
+*{box-sizing:border-box}
+body{margin:0;background:#101827;color:white;font-family:sans-serif}
+header{background:#20304c;padding:15px;text-align:center;font-weight:bold}
+main{padding:10px;max-width:900px;margin:auto}
+section{background:#202e47;padding:14px;border-radius:12px;margin-bottom:12px}
+h3{color:#9cdeff}
+button{background:#3678d5;color:white;border:0;border-radius:8px;padding:12px;margin:3px;font-weight:bold}
+input{max-width:100%}
+label{display:block;margin:12px 0}
+.stage{display:flex;width:100%;aspect-ratio:16/9;background:black}
+.game{width:76%;display:flex;align-items:center}
+video{width:100%;max-height:100%}
+.side{width:24%;background:#243653;border-left:2px solid #6dbaff;display:flex;flex-direction:column}
+.stats{height:55%;overflow:hidden;text-align:center;font-size:10px}
+.avatar{height:45%;display:flex;align-items:end;justify-content:center}
+.avatar img{max-width:100%;max-height:100%;object-fit:contain}
+.card{display:flex;align-items:center;justify-content:space-around;border-bottom:1px solid #54627c}
+.card img{width:35%;aspect-ratio:1;object-fit:contain}
+.card.red{border-left:4px solid #ff5252;background:rgba(255,82,82,.12)}
+.card.blue{border-left:4px solid #42a5f5;background:rgba(66,165,245,.12)}
+.redbtn{background:#b93242}
+.bluebtn{background:#2169b8}
+.gold{color:#ffe084;font-weight:bold}
+#seek{width:100%}
+.small{font-size:12px;color:#c3d0e4}
+.row{border-bottom:1px solid #54627c;padding:8px}
+.row input{display:block;margin:6px 0}
+
+
+
+🎮 スパロボDD ガシャ編集 Ver.1.2
+
+
+
+① 動画読み込み
+
+
+
+
+② 動画プレビュー
+
+
+
+
+PICK UP RESULT
+開始前
+累計0連
+
+PU合計0枚
+
+
+
+
+00:00 / 00:00
+
+▶ 再生 / 停止
+−5秒
+＋5秒
+
+
+
+③ 赤特・青特設定
+
+
+
+
+④ ガシャ記録
+＋1ステップ
+↩ 取り消し
+STEP1は6連、STEP2〜4は10連。4ステップで1周。
+
+
+
+
+⑤ アバター表情
+
+喜び表示秒数
+
+
+
+
+
+
+⑥ 編集履歴
+
+
+
+
+⑦ 保存
+💾 JSON保存
+📂 JSON読込
+
+
+
+
+
+
+const $=id=>document.getElementById(id);
+const video=$("video");
+
+const labels=["赤特1","赤特2","青特1","青特2"];
+const expressions=["通常","喜び","驚き","落胆","怒り"];
+
+let cards=labels.map(name=>({name,image:""}));
+let avatars=Array(5).fill("");
+let events=[];
+let nextId=1;
+
+function now(){return video.currentTime||0}
+function ordered(){return [...events].sort((a,b)=>a.time-b.time||a.id-b.id)}
+function add(type,value){
+ events.push({id:nextId++,type,value,time:now()});
+ update();
+}
+function image(file,callback){
+ if(!file)return;
+ const r=new FileReader();
+ r.onload=()=>{callback(r.result);update()};
+ r.readAsDataURL(file);
+}
+
+$("file").onchange=e=>{
+ const f=e.target.files[0];
+ if(f)video.src=URL.createObjectURL(f);
+};
+function togglePlay(){
+ if(!video.src)return;
+ video.paused?video.play():video.pause();
+}
+function jump(s){
+ if(video.src)video.currentTime=Math.max(0,video.currentTime+s);
+}
+$("seek").oninput=e=>{
+ if(video.duration)video.currentTime=video.duration*e.target.value/100;
+};
+video.ontimeupdate=()=>{
+ $("time").textContent=Math.floor(now()/60)+":"+String(Math.floor(now()%60)).padStart(2,"0");
+ $("seek").value=video.duration?now()/video.duration*100:0;
+ render();
+};
+
+function addStep(){add("step",1)}
+function undo(){events.pop();update()}
+
+function calculate(t){
+ let steps=0,rolls=0,counts=[0,0,0,0],expression=0,until=-1;
+ for(const e of ordered()){
+  if(e.time>t)break;
+  if(until>=0&&e.time>=until){expression=0;until=-1}
+  if(e.type==="step"){
+   rolls+=[6,10,10,10][steps%4];
+   steps++;
+  }
+  if(e.type==="pu"){
+   counts[e.value]++;
+   expression=1;
+   until=e.time+Number($("happySeconds").value||3);
+  }
+  if(e.type==="expression"){expression=e.value;until=-1}
+ }
+ if(until>=0&&t>=until)expression=0;
+ return {steps,rolls,counts,expression};
+}
+
+function render(){
+ const r=calculate(now());
+ $("stepInfo").textContent=r.steps?
+ Math.floor((r.steps-1)/4)+1+"周目 STEP"+((r.steps-1)%4+1):"開始前";
+ $("rollInfo").textContent="累計"+r.rolls+"連";
+ $("total").textContent="PU合計"+r.counts.reduce((a,b)=>a+b,0)+"枚";
+ $("cards").innerHTML="";
+ cards.forEach((c,i)=>{
+  const d=document.createElement("div");
+  d.className="card "+(i<2?"red":"blue");
+  const img=document.createElement("img");
+  if(c.image)img.src=c.image;
+  const count=document.createElement("b");
+  count.textContent="×"+r.counts[i];
+  d.append(img,count);
+  $("cards").append(d);
+ });
+ $("avatar").src=avatars[r.expression]||avatars[0]||"";
+}
+
+function update(){
+ render();
+ $("history").innerHTML="";
+ ordered().forEach(e=>{
+  const d=document.createElement("div");
+  d.className="row";
+  d.textContent=Math.floor(e.time)+"秒 : "+e.type+" "+e.value;
+  $("history").append(d);
+ });
+}
+
+cards.forEach((c,i)=>{
+ const d=document.createElement("div");
+ d.className="row";
+ const title=document.createElement("b");
+ title.textContent=labels[i];
+ title.style.color=i<2?"#ff8080":"#80c8ff";
+ const n=document.createElement("input");
+ n.value=c.name;
+ n.oninput=()=>{cards[i].name=n.value;render()};
+ const f=document.createElement("input");
+ f.type
