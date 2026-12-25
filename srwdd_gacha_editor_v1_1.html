@@ -1,69 +1,250 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>スパロボDD ガシャ編集 Ver.1.1</title>
 <style>
-/* 赤特・青特の色分け */
-#cards .card:nth-child(1),
-#cards .card:nth-child(2) {
-  border-left: 4px solid #ff5252;
-  background: rgba(255, 82, 82, 0.12);
-}
-
-#cards .card:nth-child(3),
-#cards .card:nth-child(4) {
-  border-left: 4px solid #42a5f5;
-  background: rgba(66, 165, 245, 0.12);
-}
-
-#puButtons button:nth-child(1),
-#puButtons button:nth-child(2) {
-  background: #b93242;
-}
-
-#puButtons button:nth-child(3),
-#puButtons button:nth-child(4) {
-  background: #2169b8;
-}
+*{box-sizing:border-box}
+body{margin:0;background:#101827;color:white;font-family:sans-serif}
+header{background:#20304c;padding:15px;text-align:center;font-weight:bold}
+main{padding:10px;max-width:900px;margin:auto}
+section{background:#202e47;padding:14px;border-radius:12px;margin-bottom:12px}
+h3{color:#9cdeff}
+button{background:#3678d5;color:white;border:0;border-radius:8px;padding:12px;margin:3px;font-weight:bold}
+input{max-width:100%}
+label{display:block;margin:12px 0}
+.stage{display:flex;width:100%;aspect-ratio:16/9;background:black}
+.game{width:76%;display:flex;align-items:center}
+video{width:100%;max-height:100%}
+.side{width:24%;background:#243653;border-left:2px solid #6dbaff;display:flex;flex-direction:column}
+.stats{height:55%;overflow:hidden;text-align:center;font-size:10px}
+.avatar{height:45%;display:flex;align-items:end;justify-content:center}
+.avatar img{max-width:100%;max-height:100%;object-fit:contain}
+.card{display:flex;align-items:center;justify-content:space-around;border-bottom:1px solid #54627c}
+.card img{width:35%;aspect-ratio:1;object-fit:contain}
+.gold{color:#ffe084;font-weight:bold}
+#seek{width:100%}
+.small{font-size:12px;color:#c3d0e4}
+.row{border-bottom:1px solid #54627c;padding:8px}
+.row input{display:block;margin:6px 0}
 </style>
+</head>
+<body>
+<header>🎮 スパロボDD ガシャ編集 Ver.1.1</header>
+<main>
+
+<section>
+<h3>① 動画読み込み</h3>
+<input id="file" type="file" accept="video/*">
+</section>
+
+<section>
+<h3>② 動画プレビュー</h3>
+<div class="stage">
+<div class="game"><video id="video" playsinline></video></div>
+<div class="side">
+<div class="stats">
+<div class="gold">PICK UP RESULT</div>
+<div id="stepInfo">開始前</div>
+<div id="rollInfo">累計0連</div>
+<div id="cards"></div>
+<div id="total" class="gold">PU合計0枚</div>
+</div>
+<div class="avatar"><img id="avatar"></div>
+</div>
+</div>
+<p id="time">00:00 / 00:00</p>
+<input id="seek" type="range" min="0" max="100" value="0">
+<button onclick="togglePlay()">▶ 再生 / 停止</button>
+<button onclick="jump(-5)">−5秒</button>
+<button onclick="jump(5)">＋5秒</button>
+</section>
+
+<section>
+<h3>③ ピックアップSSR設定</h3>
+<div id="settings"></div>
+</section>
+
+<section>
+<h3>④ ガシャ記録</h3>
+<button onclick="addStep()">＋1ステップ</button>
+<button onclick="undo()">↩ 取り消し</button>
+<p class="small">STEP1は6連、STEP2〜4は10連。4ステップで1周。</p>
+<div id="puButtons"></div>
+</section>
+
+<section>
+<h3>⑤ アバター表情</h3>
+<div id="avatarSettings"></div>
+<label>喜び表示秒数
+<input id="happySeconds" type="number" value="3" min="1" max="30">
+</label>
+<div id="expressions"></div>
+</section>
+
+<section>
+<h3>⑥ 編集履歴</h3>
+<div id="history"></div>
+</section>
+
+<section>
+<h3>⑦ 保存</h3>
+<button onclick="save()">💾 JSON保存</button>
+<button onclick="document.getElementById('load').click()">📂 JSON読込</button>
+<input id="load" type="file" accept=".json" hidden>
+</section>
+
+</main>
 
 <script>
-(function () {
-  const labels = [
-    "赤特1",
-    "赤特2",
-    "青特1",
-    "青特2"
-  ];
+const $=id=>document.getElementById(id);
+const video=$("video");
+const names=["通常","喜び","驚き","落胆","怒り"];
+let cards=Array.from({length:4},(_,i)=>({name:"PU"+(i+1),image:""}));
+let avatars=Array(5).fill("");
+let events=[];
+let nextId=1;
 
-  // ピックアップの初期名称を変更
-  cards.forEach((card, i) => {
-    card.name = labels[i];
-  });
+function now(){return video.currentTime||0}
+function ordered(){return [...events].sort((a,b)=>a.time-b.time||a.id-b.id)}
+function add(type,value){
+ events.push({id:nextId++,type,value,time:now()});
+ update();
+}
+function image(file,callback){
+ if(!file)return;
+ const r=new FileReader();
+ r.onload=()=>{callback(r.result);update()};
+ r.readAsDataURL(file);
+}
 
-  // 設定欄の名称を変更
-  const settings = document.querySelectorAll(
-    "#settings .row"
-  );
+$("file").onchange=e=>{
+ const f=e.target.files[0];
+ if(f)video.src=URL.createObjectURL(f);
+};
+function togglePlay(){
+ if(!video.src)return;
+ video.paused?video.play():video.pause();
+}
+function jump(s){
+ if(video.src)video.currentTime=Math.max(0,video.currentTime+s);
+}
+$("seek").oninput=e=>{
+ if(video.duration)video.currentTime=video.duration*e.target.value/100;
+};
+video.ontimeupdate=()=>{
+ $("time").textContent=Math.floor(now()/60)+":"+String(Math.floor(now()%60)).padStart(2,"0");
+ $("seek").value=video.duration?now()/video.duration*100:0;
+ render();
+};
 
-  settings.forEach((row, i) => {
-    const input = row.querySelector(
-      'input[type="text"]'
-    );
+function addStep(){add("step",1)}
+function undo(){events.pop();update()}
 
-    if (input) {
-      input.value = labels[i];
-    }
+function calculate(t){
+ let steps=0,rolls=0,counts=[0,0,0,0],expression=0,until=-1;
+ for(const e of ordered()){
+  if(e.time>t)break;
+  if(until>=0&&e.time>=until){expression=0;until=-1}
+  if(e.type==="step"){
+   rolls+=[6,10,10,10][steps%4];
+   steps++;
+  }
+  if(e.type==="pu"){
+   counts[e.value]++;
+   expression=1;
+   until=e.time+Number($("happySeconds").value||3);
+  }
+  if(e.type==="expression"){expression=e.value;until=-1}
+ }
+ if(until>=0&&t>=until)expression=0;
+ return {steps,rolls,counts,expression};
+}
 
-    row.firstChild.textContent = labels[i];
-  });
+function render(){
+ const r=calculate(now());
+ $("stepInfo").textContent=r.steps?
+ Math.floor((r.steps-1)/4)+1+"周目 STEP"+((r.steps-1)%4+1):"開始前";
+ $("rollInfo").textContent="累計"+r.rolls+"連";
+ $("total").textContent="PU合計"+r.counts.reduce((a,b)=>a+b,0)+"枚";
+ $("cards").innerHTML="";
+ cards.forEach((c,i)=>{
+  const d=document.createElement("div");
+  d.className="card";
+  const img=document.createElement("img");
+  if(c.image)img.src=c.image;
+  const count=document.createElement("b");
+  count.textContent="×"+r.counts[i];
+  d.append(img,count);
+  $("cards").append(d);
+ });
+ $("avatar").src=avatars[r.expression]||avatars[0]||"";
+}
 
-  // 獲得ボタンの名称を変更
-  const buttons = document.querySelectorAll(
-    "#puButtons button"
-  );
+function update(){
+ render();
+ $("history").innerHTML="";
+ ordered().forEach(e=>{
+  const d=document.createElement("div");
+  d.className="row";
+  d.textContent=Math.floor(e.time)+"秒 : "+e.type+" "+e.value;
+  $("history").append(d);
+ });
+}
 
-  buttons.forEach((button, i) => {
-    button.textContent = labels[i] + " ＋1";
-  });
+cards.forEach((c,i)=>{
+ const d=document.createElement("div");
+ d.className="row";
+ const n=document.createElement("input");
+ n.value=c.name;
+ n.oninput=()=>{cards[i].name=n.value;render()};
+ const f=document.createElement("input");
+ f.type="file";f.accept="image/*";
+ f.onchange=e=>image(e.target.files[0],v=>cards[i].image=v);
+ d.append("PU"+(i+1),n,f);
+ $("settings").append(d);
+ const b=document.createElement("button");
+ b.textContent="PU"+(i+1)+" ＋1";
+ b.onclick=()=>add("pu",i);
+ $("puButtons").append(b);
+});
 
-  // カウンターを再描画
-  render();
-})();
+names.forEach((name,i)=>{
+ const label=document.createElement("label");
+ label.textContent=name;
+ const f=document.createElement("input");
+ f.type="file";f.accept="image/*";
+ f.onchange=e=>image(e.target.files[0],v=>avatars[i]=v);
+ label.append(f);
+ $("avatarSettings").append(label);
+ const b=document.createElement("button");
+ b.textContent=name;
+ b.onclick=()=>add("expression",i);
+ $("expressions").append(b);
+});
+
+function save(){
+ const blob=new Blob([JSON.stringify({cards,avatars,events,nextId})],{type:"application/json"});
+ const a=document.createElement("a");
+ a.href=URL.createObjectURL(blob);
+ a.download="srwdd_project_v1_1.json";
+ a.click();
+}
+$("load").onchange=async e=>{
+ const f=e.target.files[0];
+ if(!f)return;
+ try{
+  const d=JSON.parse(await f.text());
+  cards=d.cards;
+  avatars=d.avatars;
+  events=d.events;
+  nextId=d.nextId||events.length+1;
+  update();
+  alert("読み込みました");
+ }catch{alert("読み込みに失敗しました")}
+};
+update();
 </script>
+</body>
+</html>
