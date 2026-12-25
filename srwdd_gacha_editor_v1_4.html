@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>スパロボDD ガシャ編集 Ver.1.4</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#101827;color:white;
+ font-family:-apple-system,sans-serif
+}
+header{
+ background:#20304c;padding:16px;
+ text-align:center;font-weight:bold
+}
+main{max-width:1000px;margin:auto;padding:10px}
+section{
+ background:#202e47;padding:14px;
+ border-radius:12px;margin-bottom:14px
+}
+h3{color:#9cdeff}
+button{
+ background:#3678d5;color:white;border:0;
+ border-radius:8px;padding:11px;margin:4px;
+ font-weight:bold
+}
+button:disabled{opacity:.4}
+input{max-width:100%}
+label{display:block;margin:10px 0}
+.small{font-size:12px;color:#c3d0e4}
+.row{padding:9px;border-bottom:1px solid #53617a}
+.row input{display:block;margin:6px 0}
+.redbtn{background:#b93242}
+.bluebtn{background:#2169b8}
+.danger{background:#9b4141}
+.controls{display:flex;flex-wrap:wrap}
+.controls button{flex:1}
+#preview{
+ display:block;width:100%;
+ aspect-ratio:16/9;background:black
+}
+#video{
+ display:block;width:100%;
+ max-height:240px;background:black
+}
+#seek{width:100%}
+#status{
+ background:#15233b;padding:12px;
+ border-radius:8px;white-space:pre-wrap
+}
+#outputVideo{
+ width:100%;max-height:260px;
+ background:black
+}
+a.download{
+ display:inline-block;background:#16835c;
+ color:white;padding:13px;border-radius:8px;
+ text-decoration:none;margin:8px 0
+}
+</style>
+</head>
+<body>
+
+<header>🎮 スパロボDD ガシャ編集 Ver.1.4</header>
+
+<main>
+
+<section>
+<h3>① 動画読み込み</h3>
+<input id="file" type="file" accept="video/*">
+<p class="small">
+まずは約1分のMP4動画でテストしてください。
+</p>
+</section>
+
+<section>
+<h3>② 動画プレビュー</h3>
+<canvas id="preview" width="1280" height="720"></canvas>
+
+<p id="time">00:00 / 00:00</p>
+<input id="seek" type="range" min="0" max="1000" value="0">
+
+<div class="controls">
+<button id="playBtn">▶ 再生 / 停止</button>
+<button id="backBtn">−5秒</button>
+<button id="forwardBtn">＋5秒</button>
+</div>
+
+<video id="video" playsinline preload="auto"></video>
+<p class="small">
+下の動画は元動画の再生・音声確認用です。
+書き出しには上の合成画面を使用します。
+</p>
+</section>
+
+<section>
+<h3>③ 赤特・青特設定</h3>
+<div id="settings"></div>
+</section>
+
+<section>
+<h3>④ ガシャ記録</h3>
+<button id="stepBtn">＋1ステップ</button>
+<button id="undoBtn">↩ 最後の記録を取消</button>
+
+<p class="small">
+STEP1＝6連、STEP2～4＝10連。
+4ステップで1周です。
+</p>
+
+<div id="puButtons"></div>
+</section>
+
+<section>
+<h3>⑤ アバター</h3>
+
+<label>
+<input id="showAvatar" type="checkbox">
+追加アバターを表示
+</label>
+
+<p class="small">
+すでにアバター付きの動画ならOFFでOK。
+</p>
+
+<div id="avatarSettings"></div>
+
+<label>
+喜び表示秒数
+<input id="happySeconds" type="number"
+value="3" min="1" max="30">
+</label>
+
+<div id="expressions"></div>
+</section>
+
+<section>
+<h3>⑥ 編集履歴</h3>
+<div id="history"></div>
+</section>
+
+<section>
+<h3>⑦ 編集データ保存</h3>
+
+<button id="saveBtn">💾 JSON保存</button>
+<button id="loadBtn">📂 JSON読込</button>
+<input id="load" type="file" accept=".json" hidden>
+
+</section>
+
+<section>
+<h3>⑧ MP4書き出し実験</h3>
+
+<p>
+解像度：1280×720<br>
+フレームレート：30fps<br>
+テスト範囲：先頭から最大60秒
+</p>
+
+<button id="exportBtn">🎬 書き出し開始</button>
+<button id="stopBtn" class="danger" disabled>
+⏹ 書き出し停止
+</button>
+
+<p id="status">待機中</p>
+
+<video id="outputVideo" controls playsinline></video>
+
+<div id="downloadArea"></div>
+
+<p class="small">
+書き出し中はSafariを開いたままにしてください。
+端末やブラウザーによっては録画に失敗する場合があります。
+</p>
+</section>
+
+</main>
+
+<script>
+"use strict";
+
+const $=id=>document.getElementById(id);
+const video=$("video");
+const canvas=$("preview");
+const ctx=canvas.getContext("2d");
+
+const labels=["赤特1","赤特2","青特1","青特2"];
+const expressions=["通常","喜び","驚き","落胆","怒り"];
+
+let cards=labels.map(name=>({name,image:""}));
+let avatars=Array(5).fill("");
+let events=[];
+let nextId=1;
+
+let cardImages=Array(4).fill(null);
+let avatarImages=Array(5).fill(null);
+
+let recorder=null;
+let recordStream=null;
+let audioContext=null;
+let audioSource=null;
+let audioDestination=null;
+let audioMonitor=null;
+let chunks=[];
+let recording=false;
+let stopping=false;
+let outputURL=null;
+let sourceURL=null;
+let lastFrame=0;
+let stopTimer=null;
+let recordError="";
+
+function status(text){
+ $("status").textContent=text;
+}
+
+function fmt(t){
+ if(!Number.isFinite(t))t=0;
+ return String(Math.floor(t/60)).padStart(2,"0")
+ +":"+String(Math.floor(t%60)).padStart(2,"0");
+}
+
+function ordered(){
+ return [...events].sort((a,b)=>
+ a.time-b.time||a.id-b.id);
+}
+
+function add(type,value){
+ if(recording)return;
+ events.push({
+  id:nextId++,
+  type,value,
+  time:video.currentTime||0
+ });
+ update();
+}
+
+function undo(){
+ if(recording)return;
+ events.pop();
+ update();
+}
+
+function image(file,callback){
+ if(!file)return;
+ const reader=new FileReader();
+ reader.onload=()=>{
+  callback(reader.result);
+  update();
+ };
+ reader.readAsDataURL(file);
+}
+
+function loadImage(src){
+ return new Promise(resolve=>{
+  if(!src){resolve(null);return}
+  const img=new Image();
+  img.onload=()=>resolve(img);
+  img.onerror=()=>resolve(null);
+  img.src=src;
+ });
+}
+
+async function refreshImages(){
+ cardImages=await Promise.all(
+  cards.map(c=>loadImage(c.image))
+ );
+ avatarImages=await Promise.all(
+  avatars.map(src=>loadImage(src))
+ );
+ draw();
+}
+
+function calculate(t){
+ let steps=0;
+ let rolls=0;
+ let counts=[0,0,0,0];
+ let expression=0;
+ let until=-1;
+
+ for(const e of ordered()){
+  if(e.time>t)break;
+
+  if(until>=0&&e.time>=until){
+   expression=0;
+   until=-1;
+  }
+
+  if(e.type==="step"){
+   rolls+=[6,10,10,10][steps%4];
+   steps++;
+  }
+
+  if(e.type==="pu"){
+   if(e.value>=0&&e.value<4){
+    counts[e.value]++;
+   }
+   expression=1;
+   until=e.time+
+    Number($("happySeconds").value||3);
+  }
+
+  if(e.type==="expression"){
+   expression=e.value;
+   until=-1;
+  }
+ }
+
+ if(until>=0&&t>=until)expression=0;
+
+ return {steps,rolls,counts,expression};
+}
+
+function text(value,x,y,size,color="#fff",align="left"){
+ ctx.fillStyle=color;
+ ctx.font="bold "+size+"px sans-serif";
+ ctx.textAlign=align;
+ ctx.fillText(value,x,y);
+}
+
+function drawContained(img,x,y,w,h){
+ if(!img)return;
+ const scale=Math.min(
+  w/img.naturalWidth,
+  h/img.naturalHeight
+ );
+ const iw=img.naturalWidth*scale;
+ const ih=img.naturalHeight*scale;
+ ctx.drawImage(
+  img,
+  x+(w-iw)/2,
+  y+(h-ih)/2,
+  iw,ih
+ );
+}
+
+function drawVideo(){
+ ctx.fillStyle="#000";
+ ctx.fillRect(0,0,970,720);
+
+ if(video.readyState<2)return;
+
+ const vw=video.videoWidth;
+ const vh=video.videoHeight;
+ if(!vw||!vh)return;
+
+ const scale=Math.min(970/vw,720/vh);
+ const w=vw*scale;
+ const h=vh*scale;
+
+ try{
+  ctx.drawImage(
+   video,
+   (970-w)/2,
+   (720-h)/2,
+   w,h
+  );
+ }catch(e){}
+}
+
+function draw(){
+ const t=video.currentTime||0;
+ const r=calculate(t);
+
+ ctx.fillStyle="#101827";
+ ctx.fillRect(0,0,1280,720);
+
+ drawVideo();
+
+ ctx.fillStyle="#243653";
+ ctx.fillRect(970,0,310,720);
+
+ ctx.fillStyle="#6dbaff";
+ ctx.fillRect(970,0,4,720);
+
+ text("PICK UP RESULT",1125,35,23,"#ffe084","center");
+
+ const step=r.steps?
+  Math.floor((r.steps-1)/4)+1+"周目 STEP"+
+  ((r.steps-1)%4+1):
+  "開始前";
+
+ text(step,1125,65,20,"#fff","center");
+ text("累計"+r.rolls+"連",1125,92,20,"#fff","center");
+
+ cards.forEach((c,i)=>{
+  const y=108+i*82;
+  const red=i<2;
+
+  ctx.fillStyle=red?"#463447":"#28466a";
+  ctx.fillRect(978,y,294,78);
+
+  ctx.fillStyle=red?"#ff5252":"#42a5f5";
+  ctx.fillRect(978,y,6,78);
+
+  drawContained(cardImages[i],989,y+5,68,68);
+
+  text(c.name||labels[i],1065,y+32,18,
+   red?"#ff9999":"#99d8ff");
+
+  text("×"+r.counts[i],1258,y+59,25,
+   "#ffe084","right");
+ });
+
+ const total=r.counts.reduce((a,b)=>a+b,0);
+ text("PU合計 "+total+"枚",1125,468,22,
+ "#ffe084","center");
+
+ if($("showAvatar").checked){
+  const img=avatarImages[r.expression]||
+   avatarImages[0];
+  drawContained(img,995,480,265,230);
+ }
+}
+
+function update(){
+ draw();
+
+ $("history").innerHTML="";
+
+ ordered().forEach(e=>{
+  const d=document.createElement("div");
+  d.className="row";
+
+  let name=e.type;
+  if(e.type==="step")name="STEP進行";
+  if(e.type==="pu")name=labels[e.value]||"PU";
+  if(e.type==="expression"){
+   name="表情："+(expressions[e.value]||"不明");
+  }
+
+  const span=document.createElement("span");
+  span.textContent=fmt(e.time)+" : "+name+" ";
+
+  const del=document.createElement("button");
+  del.textContent="削除";
+  del.className="danger";
+  del.onclick=()=>{
+   if(recording)return;
+   events=events.filter(v=>v.id!==e.id);
+   update();
+  };
+
+  d.append(span,del);
+  $("history").append(d);
+ });
+}
+
+cards.forEach((c,i)=>{
+ const d=document.createElement("div");
+ d.className="row";
+
+ const title=document.createElement("b");
+ title.textContent=labels[i];
+ title.style.color=i<2?"#ff8080":"#80c8ff";
+
+ const name=document.createElement("input");
+ name.value=c.name;
+ name.oninput=()=>{
+  cards[i].name=name.value;
+  draw();
+ };
+
+ const file=document.createElement("input");
+ file.type="file";
+ file.accept="image/*";
+ file.onchange=e=>image(
+  e.target.files[0],
+  async value=>{
+   cards[i].image=value;
+   await refreshImages();
+  }
+ );
+
+ d.append(title,name,file);
+ $("settings").append(d);
+
+ const btn=document.createElement("button");
+ btn.className=i<2?"redbtn":"bluebtn";
+ btn.textContent=labels[i]+" ＋1";
+ btn.onclick=()=>add("pu",i);
+ $("puButtons").append(btn);
+});
+
+expressions.forEach((name,i)=>{
+ const d=document.createElement("div");
+ d.className="row";
+
+ const label=document.createElement("b");
+ label.textContent=name;
+
+ const file=document.createElement("input");
+ file.type="file";
+ file.accept="image/*";
+ file.onchange=e=>image(
+  e.target.files[0],
+  async value=>{
+   avatars[i]=value;
+   await refreshImages();
+  }
+ );
+
+ const btn=document.createElement("button");
+ btn.textContent=name+"に変更";
+ btn.onclick=()=>add("expression",i);
+
+ d.append(label,file,btn);
+ $("avatarSettings").append(d);
+});
+
+$("file").onchange=e=>{
+ if(recording)return;
+ const file=e.target.files[0];
+ if(!file)return;
+
+ video.pause();
+
+ if(sourceURL)URL.revokeObjectURL(sourceURL);
+ sourceURL=URL.createObjectURL(file);
+
+ video.src=sourceURL;
+ video.load();
+
+ status("動画を読み込みました。");
+};
+
+$("playBtn").onclick=async()=>{
+ if(recording)return;
+ try{
+  if(video.paused)await video.play();
+  else video.pause();
+ }catch(e){
+  status("再生エラー："+e.message);
+ }
+};
+
+function jump(s){
+ if(recording)return;
+ if(Number.isFinite(video.duration)){
+  video.currentTime=Math.max(
+   0,Math.min(video.duration,video.currentTime+s)
+  );
+ }
+ draw();
+}
+
+$("backBtn").onclick=()=>jump(-5);
+$("forwardBtn").onclick=()=>jump(5);
+
+$("seek").oninput=e=>{
+ if(recording)return;
+ if(Number.isFinite(video.duration)){
+  video.currentTime=
+   video.duration*Number(e.target.value)/1000;
+ }
+ draw();
+};
+
+$("stepBtn").onclick=()=>add("step",1);
+$("undoBtn").onclick=undo;
+$("showAvatar").onchange=draw;
+$("happySeconds").onchange=draw;
+
+video.addEventListener("timeupdate",()=>{
+ $("time").textContent=fmt(video.currentTime)+
+ " / "+fmt(video.duration);
+
+ if(!recording&&Number.isFinite(video.duration)){
+  $("seek").value=
+   video.currentTime/video.duration*1000;
+ }
+ draw();
+});
+
+video.addEventListener("seeked",draw);
+video.addEventListener("loadeddata",draw);
+
+function frameLoop(timestamp){
+ if(timestamp-lastFrame>=1000/30){
+  draw();
+  lastFrame=timestamp;
+ }
+ requestAnimationFrame(frameLoop);
+}
+requestAnimationFrame(frameLoop);
+
+$("saveBtn").onclick=()=>{
+ const data={
+  version:"1.4",
+  cards,avatars,events,nextId,
+  showAvatar:$("showAvatar").checked,
+  happySeconds:$("happySeconds").value
+ };
+
+ const blob=new Blob(
+  [JSON.stringify(data)],
+  {type:"application/json"}
+ );
+
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement("a");
+ a.href=url;
+ a.download="srwdd_project_v1_4.json";
+ a.click();
+ setTimeout(()=>URL.revokeObjectURL(url),60000);
+};
+
+$("loadBtn").onclick=()=>$("load").click();
+
+$("load").onchange=async e=>{
+ if(recording)return;
+ const file=e.target.files[0];
+ if(!file)return;
+
+ try{
+  const data=JSON.parse(await file.text());
+
+  if(!Array.isArray(data.cards)||
+     !Array.isArray(data.events)){
+   throw new Error("JSON形式が違います");
+  }
+
+  cards=labels.map((name,i)=>({
+   name:data.cards[i]?.name||name,
+   image:data.cards[i]?.image||""
+  }));
+
+  avatars=Array.from({length:5},
+   (_,i)=>data.avatars?.[i]||"");
+
+  events=data.events.filter(e=>
+   Number.isFinite(e.time)&&
+   ["step","pu","expression"].includes(e.type)
+  );
+
+  nextId=Math.max(
+   1,...events.map(e=>Number(e.id)||0)
+  )+1;
+
+  $("showAvatar").checked=!!data.showAvatar;
+  $("happySeconds").value=data.happySeconds||3;
+
+  const rows=$("settings").querySelectorAll(".row");
+  rows.forEach((row,i)=>{
+   row.querySelector('input:not([type="file"])').value=
+    cards[i].name;
+  });
+
+  await refreshImages();
+  update();
+  alert("編集データを読み込みました");
+
+ }catch(err){
+  alert("JSON読込失敗："+err.message);
+ }
+};
+
+function resetOutput(){
+ if(outputURL){
+  URL.revokeObjectURL(outputURL);
+  outputURL=null;
+ }
+ $("outputVideo").removeAttribute("src");
+ $("outputVideo").load();
+ $("downloadArea").innerHTML="";
+}
+
+function stopRecording(){
+ if(!recording||stopping)return;
+
+ stopping=true;
+ video.pause();
+
+ if(stopTimer){
+  clearTimeout(stopTimer);
+  stopTimer=null;
+ }
+
+ status("録画を終了してファイルを生成しています…");
+
+ if(recorder&&recorder.state!=="inactive"){
+  recorder.stop();
+ }
+}
+
+$("stopBtn").onclick=stopRecording;
+
+async function setupAudio(){
+ const AudioCtx=window.AudioContext||
+  window.webkitAudioContext;
+
+ if(!AudioCtx){
+  throw new Error("Web Audio API非対応");
+ }
+
+ if(!audioContext){
+  audioContext=new AudioCtx();
+  audioSource=audioContext.createMediaElementSource(video);
+  audioDestination=audioContext.createMediaStreamDestination();
+
+  audioMonitor=audioContext.createGain();
+  audioMonitor.gain.value=1;
+
+  audioSource.connect(audioDestination);
+  audioSource.connect(audioMonitor);
+  audioMonitor.connect(audioContext.destination);
+ }
+
+ await audioContext.resume();
+ return audioDestination.stream.getAudioTracks();
+}
+
+$("exportBtn").onclick=async()=>{
+ if(recording)return;
+
+ if(!video.src||video.readyState<2){
+  alert("先に動画を読み込んでください");
+  return;
+ }
+
+ if(!window.MediaRecorder||
+    !canvas.captureStream){
+  alert("このSafariでは録画APIが利用できません");
+  return;
+ }
+
+ const mimeCandidates=[
+  'video/mp4;codecs="avc1.42E01E,mp4a.40.2"',
+  "video/mp4"
+ ];
+
+ const mime=mimeCandidates.find(type=>
+  MediaRecorder.isTypeSupported(type)
+ );
+
+ if(!mime){
+  status("この環境ではMP4録画形式に対応していません。");
+  return;
+ }
+
+ resetOutput();
+ chunks=[];
+ recordError="";
+ stopping=false;
+
+ $("exportBtn").disabled=true;
+
+ try{
+  video.pause();
+  video.currentTime=0;
+
+  if(video.seeking){
+   await new Promise(resolve=>{
+    video.addEventListener("seeked",resolve,{once:true});
+   });
+  }
+
+  await refreshImages();
+  draw();
+
+  const videoStream=canvas.captureStream(30);
+  const audioTracks=await setupAudio();
+
+  recordStream=new MediaStream([
+   ...videoStream.getVideoTracks(),
+   ...audioTracks
+  ]);
+
+  recorder=new MediaRecorder(recordStream,{
+   mimeType:mime,
+   videoBitsPerSecond:3500000,
+   audioBitsPerSecond:128000
+  });
+
+  recorder.ondataavailable=e=>{
+   if(e.data&&e.data.size>0)chunks.push(e.data);
+  };
+
+  recorder.onerror=e=>{
+   recordError=e.error?.message||"録画エラー";
+   status(recordError);
+  };
+
+  recorder.onstop=()=>{
+   recording=false;
+   stopping=false;
+
+   if(stopTimer){
+    clearTimeout(stopTimer);
+    stopTimer=null;
+   }
+
+   recordStream?.getVideoTracks().forEach(t=>t.stop());
+
+   $("exportBtn").disabled=false;
+   $("stopBtn").disabled=true;
+
+   if(chunks.length===0){
+    status("録画データがありません。"+recordError);
+    return;
+   }
+
+   const type=recorder.mimeType||mime;
+   const blob=new Blob(chunks,{type});
+
+   outputURL=URL.createObjectURL(blob);
+   $("outputVideo").src=outputURL;
+
+   const a=document.createElement("a");
+   a.href=outputURL;
+   a.download="srwdd_gacha_v1_4_test.mp4";
+   a.textContent="💾 完成MP4を保存";
+   a.className="download";
+
+   $("downloadArea").append(a);
+
+   status(
+    "録画終了\n"+
+    "形式："+type+"\n"+
+    "容量："+(blob.size/1024/1024).toFixed(1)+"MB\n"+
+    "保存した動画の映像と音声を確認してください。"+
+    (recordError?"\n注意："+recordError:"")
+   );
+  };
+
+  video.addEventListener("ended",stopRecording,{once:true});
+
+  recorder.start(1000);
+  recording=true;
+
+  $("stopBtn").disabled=false;
+
+  await video.play();
+
+  const duration=Math.min(
+   60,
+   Number.isFinite(video.duration)?video.duration:60
+  );
+
+  status(
+   "録画中…\n"+
+   "最大"+duration.toFixed(1)+"秒\n"+
+   "Safariを閉じないでください。"
+  );
+
+  stopTimer=setTimeout(stopRecording,
+   duration*1000+500);
+
+ }catch(err){
+  status("書き出し開始失敗："+err.message);
+
+  if(recorder&&recorder.state!=="inactive"){
+   recorder.stop();
+  }else{
+   recording=false;
+   $("exportBtn").disabled=false;
+   $("stopBtn").disabled=true;
+   recordStream?.getVideoTracks().forEach(t=>t.stop());
+  }
+ }
+};
+
+update();
+</script>
+</body>
+</html>
